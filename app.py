@@ -249,7 +249,7 @@ def create_html(result=None, error=None):
             >
 
             <label for="cut_list">
-                Complete Cut List
+                Complete Cut List(s)
             </label>
 
             <input
