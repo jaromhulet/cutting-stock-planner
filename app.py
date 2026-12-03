@@ -1,3 +1,4 @@
+
 from collections import Counter
 
 import pulp
@@ -8,18 +9,21 @@ from fastapi.responses import HTMLResponse
 app = FastAPI()
 
 
-def get_cut_patterns(cuts, stock_length):
+def get_cut_patterns(cuts, stock_length, kerf=0):
     """
     Generate maximal cutting patterns that fit within the stock length.
+    Kerf is the amount of material lost for each cut.
     """
 
-    oversized_cuts = [cut for cut in set(cuts) if cut > stock_length]
+    oversized_cuts = [
+        cut for cut in set(cuts)
+        if cut + kerf > stock_length
+    ]
 
     if oversized_cuts:
         raise ValueError(
-            f"Cut length(s) {sorted(oversized_cuts)} exceed the stock length "
-            f"of {stock_length}. Every cut must be less than or equal to "
-            f"the stock length."
+            f"Cut length(s) {sorted(oversized_cuts)} plus kerf of "
+            f"{kerf} exceed the stock length of {stock_length}."
         )
 
     cut_lengths = sorted(set(cuts))
@@ -27,19 +31,29 @@ def get_cut_patterns(cuts, stock_length):
 
     def generate(index, remaining, pattern):
         if index == len(cut_lengths):
-            if pattern and all(cut > remaining for cut in cut_lengths):
+
+            # Only save patterns where no additional cut can fit
+            if pattern and all(
+                cut + kerf > remaining
+                for cut in cut_lengths
+            ):
                 patterns.append(pattern.copy())
+
             return
 
         cut_length = cut_lengths[index]
-        max_cuts = int(remaining // cut_length)
+
+        # Each cut consumes its length plus the kerf
+        max_cuts = int(
+            remaining // (cut_length + kerf)
+        )
 
         for n in range(max_cuts + 1):
             pattern.extend([cut_length] * n)
 
             generate(
                 index + 1,
-                remaining - n * cut_length,
+                remaining - n * (cut_length + kerf),
                 pattern
             )
 
@@ -264,6 +278,24 @@ def create_html(result=None, error=None):
                 Example: 2, 2, 3, 4, 4, 5
             </div>
 
+            <label for="kerf">
+                Kerf (Material Lost Per Cut)
+            </label>
+
+            <input
+                type="number"
+                id="kerf"
+                name="kerf"
+                value="0"
+                min="0"
+                step="any"
+                required
+            >
+
+            <div class="example">
+                Amount of material removed by each cut. Default: 0.
+            </div>
+
             <button type="submit">
                 Create Cut Plan
             </button>
@@ -289,12 +321,18 @@ def home():
 @app.post("/create-plan", response_class=HTMLResponse)
 def create_plan(
     stock_length: float = Form(...),
-    cut_list: str = Form(...)
+    cut_list: str = Form(...),
+    kerf: float = Form(0)
 ):
     try:
         if stock_length <= 0:
             raise ValueError(
                 "Stock length must be greater than zero."
+            )
+
+        if kerf < 0:
+            raise ValueError(
+                "Kerf must be greater than or equal to zero."
             )
 
         # Convert comma-separated input into a list of numbers
@@ -314,10 +352,11 @@ def create_plan(
                 "All cut lengths must be greater than zero."
             )
 
-        # Generate possible cutting patterns
+        # Generate possible cutting patterns, accounting for kerf
         cut_patterns = get_cut_patterns(
             cuts,
-            stock_length
+            stock_length,
+            kerf
         )
 
         # Solve the optimization problem
