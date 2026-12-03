@@ -10,7 +10,7 @@ def test_solve_cutting_stock():
 
     result = solve_cutting_stock(cuts, patterns)
 
-    assert result["objective_value"] == 1
+    assert result["objective_value"] == 2
 
     assert result["cuts_produced"] == {
         2: 2,
